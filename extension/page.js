@@ -8,6 +8,7 @@
   const MARK = "data-views-back";
   const COUNT = "data-views-back-count";
   const PLAIN = "data-views-back-plain";
+  const HID = "data-views-back-hid";
   const MAX_CACHED = 5000;
   const views = new Map(); // post id -> view count
 
@@ -136,6 +137,17 @@
   const REPLY = '[data-testid="reply"], [aria-label$=". Reply"], [aria-label="Reply"]';
   const COUNTED = REPLY + ', [data-testid="retweet"], [data-testid="unretweet"], [aria-label$=". Repost"], [aria-label$=". Reposted"], ' +
     '[data-testid="like"], [data-testid="unlike"], [aria-label$=". Like"], [aria-label$=". Liked"]';
+  // Show again the X slots we hid, when our count is gone or X draws its own.
+  const unhide = (bar) => {
+    for (const s of bar.querySelectorAll("[" + HID + "]")) { s.style.display = ""; s.removeAttribute(HID); }
+  };
+  // Our count stands in for X's icon-only analytics button: hide that button's slot.
+  const hideNative = (bar, el, nativeEls) => {
+    for (const x of nativeEls) {
+      const s = slotOf(bar, x);
+      if (s && s !== el) { s.style.display = "none"; s.setAttribute(HID, ""); }
+    }
+  };
   const slotOf = (bar, el) => (el ? [...bar.children].find((c) => c.contains(el)) : null);
   const strip = (root) => {
     for (const e of [root, ...root.querySelectorAll("*")]) {
@@ -277,20 +289,19 @@
       const existing = bar.querySelector("[" + MARK + "]");
       const react = fromReact(article);
       const id = permalinkId(article) || (react && react.id);
-      if (!id) { if (existing) existing.remove(); continue; }
+      if (!id) { if (existing) existing.remove(); unhide(bar); continue; }
       // X still shows this post's views itself (e.g. on its own page): stay out of the way.
       // On your own posts X may still render an icon-only analytics button without a count.
       const nativeEls = [
         ...[...article.querySelectorAll('a[href*="/analytics"]')].filter((a) => /\/status\/\d+\/analytics\/?$/.test(a.pathname)),
         ...bar.querySelectorAll('use[href="#icon-bar-chart"]')
       ].filter((x) => !x.closest("[" + MARK + "]"));
-      const hasDigits = (x) => /\d/.test((x.closest("a, button, [role=button]") || x).textContent || "");
+      const hasDigits = (x) => /\p{Nd}/u.test((x.closest("a, button, [role=button]") || x).textContent || "");
       if (nativeEls.some(hasDigits)) {
-        for (const x of nativeEls) { const s = slotOf(bar, x); if (s && hasDigits(x)) s.style.display = ""; }
+        unhide(bar);
         if (existing) existing.remove();
         continue;
       }
-      for (const x of nativeEls) { const s = slotOf(bar, x); if (s) s.style.display = "none"; }
 
       // Live API counts first; the React count only when the API gave none.
       let n = views.get(id);
@@ -300,7 +311,8 @@
       }
       if (n === undefined) {
         // Evicted from the cache but still the same post: keep what's drawn.
-        if (existing && existing.getAttribute(MARK) !== id) existing.remove();
+        if (existing && existing.getAttribute(MARK) === id) hideNative(bar, existing, nativeEls);
+        else { if (existing) existing.remove(); unhide(bar); }
         continue;
       }
 
@@ -321,6 +333,7 @@
       // X may add the Grok, Bookmark and Share buttons after our count: keep it in place.
       if (slot) { if (el.nextElementSibling !== slot || el.parentElement !== bar) bar.insertBefore(el, slot); }
       else if (el.parentElement !== bar) bar.appendChild(el);
+      hideNative(bar, el, nativeEls);
     }
   };
 
